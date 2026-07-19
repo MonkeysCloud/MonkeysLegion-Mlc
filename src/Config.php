@@ -164,6 +164,10 @@ final class Config
         if ($value === null) return $default;
         if (is_int($value)) return $value;
         if (is_numeric($value)) return (int) $value;
+        // Handle edge cases from env-var substitution where the value may be
+        // a string of digits that is_numeric() somehow doesn't catch (e.g.
+        // locale-dependent edge cases, or wrapped types).
+        if (is_string($value) && ctype_digit(trim($value))) return (int) trim($value);
         throw new ConfigException("Config value at '{$path}' must be integer, got " . gettype($value));
     }
 
