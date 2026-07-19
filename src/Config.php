@@ -168,6 +168,12 @@ final class Config
         // a string of digits that is_numeric() somehow doesn't catch (e.g.
         // locale-dependent edge cases, or wrapped types).
         if (is_string($value) && ctype_digit(trim($value))) return (int) trim($value);
+        // Handle Kubernetes service-link URLs: tcp://host:port → port
+        // K8s auto-sets <SVC>_PORT to "tcp://<clusterIP>:<port>" which breaks
+        // integer parsing for redis.port, db.port, etc.
+        if (is_string($value) && preg_match('#^tcp://[^:]+:(\d+)$#', trim($value), $m)) {
+            return (int) $m[1];
+        }
         throw new ConfigException("Config value at '{$path}' must be integer, got " . gettype($value));
     }
 
