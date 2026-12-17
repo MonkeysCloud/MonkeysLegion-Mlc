@@ -171,6 +171,7 @@ php bin/mlc-check ./config
 
 - [MLC Syntax Reference](SYNTAX.md)
 - [Full Developer Documentation](documentation.md)
+- [Typed Configuration Schemas and JSON Schema Export](typed-config-schemas.md)
 - [Multi-Format Support Guide](multi_format_support.md)
 - [Upgrading to v3.0.0](UPGRADE.md)
 
