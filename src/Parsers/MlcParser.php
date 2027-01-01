@@ -401,7 +401,8 @@ final class MlcParser implements ParserInterface
         string &$arrayRaw,
         int &$arrayStartLine
     ): void {
-        $trimmed = trim($rawVal);
+        // Strip inline comments (# ...). A # inside a quoted string or an env-var expansion is kept.
+        $trimmed = $this->stripInlineComment(trim($rawVal));
 
         // Begin multi-line array?
         if (str_starts_with($trimmed, '[') && !str_ends_with($trimmed, ']')) {
@@ -411,9 +412,6 @@ final class MlcParser implements ParserInterface
             $arrayStartLine = $this->currentLine;
             return;
         }
-        // Strip inline comments (# ...) from unquoted values.
-        // Comments inside quoted strings or env-var expansions are preserved.
-        $trimmed = $this->stripInlineComment($trimmed);
 
         try {
             $value = $this->parseValue($trimmed);
@@ -591,6 +589,7 @@ final class MlcParser implements ParserInterface
      *
      * Handles: `1800  # 30 minutes` → `1800`
      * Preserves: `"value # with hash"` → `"value # with hash"`
+     * Preserves: `["#a", "b"]` → `["#a", "b"]`
      * Preserves: `${VAR:default}` → `${VAR:default}`
      */
     private function stripInlineComment(string $value): string
@@ -606,7 +605,14 @@ final class MlcParser implements ParserInterface
         $len = strlen($value);
         for ($i = 0; $i < $len; $i++) {
             $ch = $value[$i];
-            if ($ch === '$' && ($i + 1 < $len) && $value[$i + 1] === '{') {
+            // Skip a quoted string. A quote inside a word, as in `don't`, does not start one.
+            if (
+                ($ch === '"' || $ch === "'")
+                && preg_match('/(?:^|[\[,{:])\s*$/', substr($value, 0, $i))
+                && preg_match('/\G' . $ch . '(?:[^' . $ch . '\\\\]|\\\\.)*' . $ch . '/', $value, $m, 0, $i)
+            ) {
+                $i += strlen($m[0]) - 1;
+            } elseif ($ch === '$' && ($i + 1 < $len) && $value[$i + 1] === '{') {
                 $depth++;
                 $i++; // skip '{'
             } elseif ($ch === '{') {
