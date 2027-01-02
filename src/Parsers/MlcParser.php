@@ -68,6 +68,8 @@ final class MlcParser implements ParserInterface
     public function __construct(
         private EnvBootstrapperInterface $envBootstrapper,
         string $root,
+        /** @var list<string> Dot paths whose standalone env references preserve raw text. */
+        private readonly array $rawEnvPaths = [],
     ) {
         if (!$envBootstrapper->isBooted()) {
             $envBootstrapper->boot($root);
@@ -651,13 +653,14 @@ final class MlcParser implements ParserInterface
      * @param array<string, mixed> $data
      * @param array<string, mixed> $rootData
      */
-    private function resolveReferences(array &$data, array &$rootData): void
+    private function resolveReferences(array &$data, array &$rootData, string $prefix = ''): void
     {
         foreach ($data as $key => &$value) {
+            $path = $prefix . $key;
             if (is_array($value)) {
-                $this->resolveReferences($value, $rootData);
+                $this->resolveReferences($value, $rootData, $path . '.');
             } elseif (is_string($value)) {
-                $this->resolveNode($value, $rootData, []);
+                $this->resolveNode($value, $rootData, [], in_array($path, $this->rawEnvPaths, true));
             }
         }
     }
@@ -667,7 +670,7 @@ final class MlcParser implements ParserInterface
      * @param array<string, mixed> $rootData
      * @param array<int, string> $resolvingPath
      */
-    private function resolveNode(mixed &$node, array &$rootData, array $resolvingPath): void
+    private function resolveNode(mixed &$node, array &$rootData, array $resolvingPath, bool $rawEnv = false): void
     {
         if (!is_string($node)) {
             return;
@@ -678,7 +681,11 @@ final class MlcParser implements ParserInterface
             $var = $m['var'];
             $default = $m['default'] ?? null;
 
-            $resolvedValue = $this->resolveVariable($var, $rootData, $resolvingPath);
+            $resolvedValue = $this->resolveVariable($var, $rootData, $resolvingPath, $rawEnv);
+            if ($rawEnv && $resolvedValue !== null) {
+                $node = $resolvedValue;
+                return;
+            }
             if ($resolvedValue === null) {
                 $resolvedValue = $default;
             }
@@ -706,7 +713,11 @@ final class MlcParser implements ParserInterface
             $var = $m['var'];
             $default = $m['default'] ?? null;
 
-            $resolvedValue = $this->resolveVariable($var, $rootData, $resolvingPath);
+            $resolvedValue = $this->resolveVariable($var, $rootData, $resolvingPath, $rawEnv);
+            if ($rawEnv && $resolvedValue !== null) {
+                $node = $resolvedValue;
+                return;
+            }
             if ($resolvedValue === null) {
                 $resolvedValue = $default;
             }
@@ -764,7 +775,7 @@ final class MlcParser implements ParserInterface
      * @param array<string, mixed> $rootData
      * @param array<int, string> $resolvingPath
      */
-    private function resolveVariable(string $path, array &$rootData, array $resolvingPath): mixed
+    private function resolveVariable(string $path, array &$rootData, array $resolvingPath, bool $rawEnv = false): mixed
     {
         if (in_array($path, $resolvingPath, true)) {
             throw new CircularDependencyException("Circular dependency detected involving '{$path}'");
@@ -786,7 +797,7 @@ final class MlcParser implements ParserInterface
 
         if ($found) {
             if (is_string($node)) {
-                $this->resolveNode($node, $rootData, $resolvingPath);
+                $this->resolveNode($node, $rootData, $resolvingPath, in_array($path, $this->rawEnvPaths, true));
             }
             return $node;
         }
@@ -795,6 +806,10 @@ final class MlcParser implements ParserInterface
         $value = $this->env->get($path, '');
         if ($value === '' || $value === null) {
             return null;
+        }
+
+        if ($rawEnv) {
+            return $value;
         }
 
         // Coerce numeric strings, booleans, etc. to native PHP types

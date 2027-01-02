@@ -29,12 +29,41 @@ class EnvExpansionTest extends TestCase
         $vars = [
             'MLC_TEST_VAR', 'MLC_TEST_BOOL_TRUE', 'MLC_TEST_BOOL_FALSE',
             'MLC_TEST_NULL', 'MLC_TEST_HOST', 'MLC_TEST_PORT',
-            'EXPAND_ME', 'ENV_A', 'ENV_B', 'ENV_PART'
+            'RAW_TEST_PHONE', 'RAW_TEST_KEY', 'RAW_TEST_JSON', 'EXPAND_ME', 'ENV_A', 'ENV_B', 'ENV_PART'
         ];
 
         foreach ($vars as $var) {
             $this->env->unset($var);
         }
+    }
+
+    #[Test]
+    public function test_selected_standalone_env_paths_keep_raw_strings(): void
+    {
+        $this->env->set('RAW_TEST_PHONE', '+15005550006');
+        $this->env->set('RAW_TEST_KEY', '0012345');
+        $this->env->set('RAW_TEST_JSON', '{"label":"${UNEXPANDED}"}');
+        $parser = new MlcParser(
+            new EnvManager(new DotenvLoader(), $this->env),
+            sys_get_temp_dir(),
+            rawEnvPaths: ['provider.phone', 'provider.key', 'provider.json', 'provider.literal'],
+        );
+        $data = $parser->parseContent(<<<'MLC'
+            ordinary = ${RAW_TEST_KEY}
+            provider {
+                phone = ${RAW_TEST_PHONE}
+                key = env(RAW_TEST_KEY)
+                json = ${RAW_TEST_JSON}
+                literal = 42
+            }
+            MLC);
+        self::assertSame(12345, $data['ordinary']);
+        self::assertSame([
+            'phone' => '+15005550006',
+            'key' => '0012345',
+            'json' => '{"label":"${UNEXPANDED}"}',
+            'literal' => 42,
+        ], $data['provider']);
     }
 
     #[Test]
